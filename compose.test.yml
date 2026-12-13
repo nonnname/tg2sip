@@ -1,0 +1,20 @@
+name: tg2sip-testbed
+services:
+  asterisk:
+    build: ./tests/asterisk
+    healthcheck:
+      test: ["CMD-SHELL", "asterisk -rx 'pjsip show endpoints' | grep -q '1002 '"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  test-runner:
+    build: ./tests/control
+    depends_on:
+      asterisk:
+        condition: service_healthy
+    volumes:
+      - ./tests/control:/test:ro
+    command: ["python3", "-u", "/test/call.py"]
+networks:
+  default:
+    internal: true

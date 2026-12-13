@@ -1,0 +1,33 @@
+services:
+  gateway:
+    build: .
+    depends_on:
+      asterisk:
+        condition: service_healthy
+    volumes:
+      - ./config.example.yaml:/app/example.yaml:ro
+      - ./tests/gateway:/app/lab:ro
+    environment:
+      LAB_SUITE: ${LAB_SUITE:-standard}
+      SIP_DOMAIN: asterisk
+      SIP_BIND_ADDRESS: 0.0.0.0
+      SIP_USERNAME: "1002"
+      SIP_PASSWORD: unused
+      TG_API_ID: "1"
+      TG_API_HASH: unused
+      TG_FORWARD_USER_ID: "123456"
+      SESSION_DIR: /tmp
+      CONFIG_PATH: /app/example.yaml
+    command: ["python", "-u", "-m", "lab.${LAB_MODULE:-receiver}"]
+  rtsp:
+    profiles: [cameras]
+    image: bluenviron/mediamtx:1.12.3@sha256:3634a1eed1288b93e8d22ed74694eae96d483fcf676cac5d0c91830ad1b86b3d
+    environment:
+      MTX_PROTOCOLS: tcp
+  camera:
+    profiles: [cameras]
+    build: ./tests/control
+    volumes:
+      - ./tests/control:/test:ro
+    depends_on: [rtsp]
+    command: ["python3", "-u", "/test/camera.py"]

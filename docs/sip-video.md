@@ -41,10 +41,14 @@ After five seconds without a decoded frame, the gateway logs a warning once. It 
 
 ## Verify a call
 
+If you use a fixed recipient, you can check the session and `TG_FORWARD_USER_ID` before starting the gateway. With the gateway stopped, run `docker compose run --rm gateway python -m src.check_telegram`. This check sends no messages and places no calls.
+
 1. Check SIP registration with `docker compose logs --tail 50 gateway`. For a fixed Telegram recipient, use a short SIP destination such as `1002`. Longer numeric destinations, phone numbers and usernames can override the default route.
 2. Call from a trusted SIP endpoint with H.264 and PCMA. Answer in Telegram and check moving video and speech in both directions.
 3. Hang up, repeat with audio only, then make another video call to check port reuse.
 
 Only the initial offer is handled. If video stops partway through a call, check whether the PBX sent a re-INVITE, for example for session timers or a direct-media change. Disable those for the gateway's SIP peer to keep video for the whole call.
 
-If a compatible offer produces a voice call, check that a UDP pair is available and the container can inspect FFmpeg sockets through Linux `/proc`. If Telegram receives no frames, verify the advertised IPv4 address and port and the media path from the SIP sender.
+If a compatible offer produces a voice call, check that a UDP pair is available and the container can inspect FFmpeg sockets through Linux `/proc`. If Telegram receives no frames, verify the advertised IPv4 address and port and the media path from the SIP sender. Restrict the ports to trusted sources throughout the call.
+
+The [offline tests](test-environment.md) exercise the SIP and WebRTC paths without calling a Telegram user.

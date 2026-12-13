@@ -1,0 +1,24 @@
+# Explicit live use only. The standard test runner never loads this override.
+name: tg2sip-intercom
+services:
+  gateway:
+    build: .
+    environment:
+      SIP_DOMAIN: asterisk
+      SIP_BIND_ADDRESS: 0.0.0.0
+      SIP_USERNAME: "1002"
+      SIP_PASSWORD: unused
+      TG_API_ID: ${TG_API_ID:?Set TG_API_ID in .env}
+      TG_API_HASH: ${TG_API_HASH:?Set TG_API_HASH in .env}
+      TG_FORWARD_USER_ID: ${TG_FORWARD_USER_ID:?Set the receiving user ID}
+      CONFIG_PATH: /app/intercom.yaml
+      SESSION_DIR: /app/sessions
+    volumes:
+      - ./tests/intercom.yaml:/app/intercom.yaml:ro
+      - ./sessions:/app/sessions
+    depends_on:
+      asterisk:
+        condition: service_healthy
+networks:
+  default:
+    internal: false
