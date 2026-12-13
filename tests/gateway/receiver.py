@@ -1,5 +1,6 @@
 """Offline integration harness. Only the two Telegram interfaces are mocked."""
 import asyncio
+from contextlib import ExitStack
 from dataclasses import replace
 import logging
 import os
@@ -31,7 +32,7 @@ def metrics():
 async def main():
     logging.basicConfig(level=logging.INFO)
     cfg = load()
-    cfg = replace(cfg, video=replace(cfg.video, rtp_port=4200))
+    cfg = replace(cfg, video=replace(cfg.video, rtp_port_range=(4200, 4299)))
     sig = MagicMock(spec=TelegramSignaling)
     sig.resolve_target.return_value = (123456, None)
     sig.get_dh_config.return_value = (3, bytes(256), bytes(256))
@@ -114,13 +115,13 @@ async def main():
                     reverse = case.startswith("reverse-")
                     if SUITE == "cameras":
                         source = case.split("-", 1)[1]
-                        video = cameras.get(source, replace(cfg.video, rtp_port=None))
+                        video = cameras.get(source, replace(cfg.video, rtp_port_range=None))
                         gw._cfg = replace(cfg, video=video)
                         if reverse:
                             dest = f"sip:1001@{writer.get_extra_info('peername')[0]}:6001"
                             gw._cfg = replace(gw._cfg, telegram=replace(cfg.telegram, inbound_routes={"123456": dest}))
                     if case == "legacy":
-                        gw._cfg = replace(cfg, video=replace(cfg.video, rtp_port=None))
+                        gw._cfg = replace(cfg, video=replace(cfg.video, rtp_port_range=None))
                     # The SIP account holds the decoder settings from registration.
                     # Keep both ends of the raw frame pipe on the exact same config.
                     gw._sip._acc._video = gw._cfg.video
@@ -135,9 +136,11 @@ async def main():
                     frames.clear()
                     timestamps.clear()
                     audio = 0
-                    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as blocker:
+                    with ExitStack() as blockers:
                         if busy:
-                            blocker.bind(("0.0.0.0", busy))
+                            for port in range(busy, 4300, 2):
+                                blocker = blockers.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
+                                blocker.bind(("0.0.0.0", port))
                         start = metrics()
                         writer.write((case + "\n").encode())
                         await writer.drain()
@@ -207,7 +210,7 @@ async def main():
                         assert not frames
                     if not unanswered:
                         assert audio > 0
-                    for port in (4200, 4201):
+                    for port in range(4200, 4300):
                         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as check:
                             check.bind(("0.0.0.0", port))
                 writer.write(b"PASS\n")

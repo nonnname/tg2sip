@@ -24,7 +24,7 @@ async def sources(video):
         "exec /usr/local/bin/ffmpeg -loglevel error -re -f lavfi -i testsrc2=size=640x480:rate=15 "
         "-f rawvideo -pix_fmt yuv420p pipe:1"
     )
-    external = replace(video, rtp_port=None, enabled=True)
+    external = replace(video, rtp_port_range=None, enabled=True)
     return {
         "rtsp": replace(external, source_url=f"rtsp://{rtsp_ip}:8554/camera", input_args="-rtsp_transport tcp"),
         "mjpeg": replace(external, source_url=f"http://{camera_ip}:8080/live.mjpg"),

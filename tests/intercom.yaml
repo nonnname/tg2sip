@@ -26,7 +26,7 @@ behaviour:
   caller_id_in_tg_message: false
 video:
   source: sip
-  rtp_port: 4200
+  rtp_port_range: [4200, 4299]
   width: 640
   height: 480
   fps: 15

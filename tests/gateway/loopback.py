@@ -19,7 +19,7 @@ from .pair import Peer
 async def main():
     logging.basicConfig(level=logging.INFO)
     cfg = load()
-    cfg = replace(cfg, video=replace(cfg.video, rtp_port=4200, width=320, height=240))
+    cfg = replace(cfg, video=replace(cfg.video, rtp_port_range=(4200, 4299), width=320, height=240))
     remote = Peer(None)
     sig = MagicMock(spec=TelegramSignaling)
     sig.resolve_target.return_value = (1, None)

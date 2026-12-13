@@ -23,7 +23,7 @@ def run(suite):
     os.environ["LAB_SUITE"] = suite
     if suite == "unit":
         compose("run", "--rm", "--no-deps", "gateway", "python", "-m", "unittest", "-v",
-                "lab.test_sip_video")
+                "lab.test_sip_video", "lab.test_video_ports")
     elif suite == "control":
         compose("run", "--rm", "test-runner")
     else:
@@ -32,7 +32,12 @@ def run(suite):
         compose("up", "-d", "--force-recreate", "gateway")
         compose("run", "--rm", "--no-deps", "test-runner", "python3", "-u", "/test/gateway_call.py")
         logs = compose("logs", "--no-log-prefix", "gateway", capture_output=True)
-        for line in logs.stdout.decode(errors="replace").splitlines():
+        lines = logs.stdout.decode(errors="replace").splitlines()
+        if suite == "repeat":
+            ports = [int(line.split("recvonly port=")[1]) for line in lines if "SIP video recvonly port=" in line]
+            if ports != list(range(4200, 4300, 2)) * 2:
+                raise RuntimeError(f"Unexpected video port rotation: {ports}")
+        for line in lines:
             if line.startswith(("sample ", "stats ", "peak ", "RTC ", "First ", "camera-", "reverse-")):
                 print(line)
             if "Traceback (most recent call last)" in line:

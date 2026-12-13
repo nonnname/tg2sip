@@ -111,16 +111,28 @@ class TestVideo(unittest.TestCase):
                     path.write_text(yaml.safe_dump(config))
                     with self.assertRaisesRegex(ValueError, "video.source"):
                         load()
-                config["video"].update(source="SIP", rtp_port=6200)
+                config["video"].update(source="SIP")
                 path.write_text(yaml.safe_dump(config))
-                video = load().video
-                self.assertEqual(video.rtp_port, 6200)
-                self.assertFalse(video.enabled or video.source_url or video.source_cmd)
-                for port in (4000, 4100, 4201, 65536, 0):
-                    config["video"]["rtp_port"] = port
+                self.assertEqual(load().video.rtp_port_range, (4200, 4299))
+                config["video"]["rtp_port"] = 6200
+                path.write_text(yaml.safe_dump(config))
+                with self.assertRaisesRegex(ValueError, "rtp_port_range"):
+                    load()
+                del config["video"]["rtp_port"]
+                for bounds in ([6200, 6201], [6200, 6300], [65534, 65535]):
+                    config["video"]["rtp_port_range"] = bounds
                     path.write_text(yaml.safe_dump(config))
-                    with self.assertRaises(ValueError):
-                        load()
+                    video = load().video
+                    self.assertEqual(video.rtp_port_range, tuple(bounds))
+                    self.assertFalse(video.enabled or video.source_url or video.source_cmd)
+                for bounds in ([4000, 4100], [4100, 4199], [3900, 4200], [1022, 1031],
+                               [4201, 4209], [4200, 4200], [4200, 4100], [4200, 65536],
+                               [4200], [4200, 4201, 4202], ["4200", 4299], None):
+                    with self.subTest(bounds=bounds):
+                        config["video"]["rtp_port_range"] = bounds
+                        path.write_text(yaml.safe_dump(config))
+                        with self.assertRaisesRegex(ValueError, "video.rtp_port_range"):
+                            load()
 
 
 class TestCancellation(unittest.IsolatedAsyncioTestCase):
@@ -264,7 +276,7 @@ class TestCapture(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(media._ffmpeg_args(), ["sh", "-c", "fixture"])
 
     async def test_video_outage_and_recovery(self):
-        video = replace(load().video, enabled=True, rtp_port=4200)
+        video = replace(load().video, enabled=True, rtp_port_range=(4200, 4299))
         with patch("ntgcalls.NTgCalls"):
             media = TelegramMedia(JitterBuffer(48000), asyncio.get_running_loop(), video=video)
         media._user_id = 1
@@ -278,7 +290,7 @@ class TestCapture(unittest.IsolatedAsyncioTestCase):
 
     async def test_real_ntgcalls_setup(self):
         # Exercise the actual NTgCalls camera constructor without a Telegram session.
-        video = replace(load().video, enabled=True, rtp_port=4200)
+        video = replace(load().video, enabled=True, rtp_port_range=(4200, 4299))
         media = TelegramMedia(JitterBuffer(48000), asyncio.get_running_loop(), video=video)
         try:
             await media.create_call(123456)

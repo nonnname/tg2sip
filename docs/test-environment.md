@@ -10,7 +10,7 @@ The runner uses a unique Compose project and removes its containers, network and
 
 | Suite | Coverage |
 | --- | --- |
-| `unit` | SDP, configuration, late audio callbacks, external input selection, simulated recipient resolution, real NTgCalls camera initialization |
+| `unit` | SDP, configuration, late audio callbacks, external input selection, simulated recipient resolution, real NTgCalls camera initialization, RTP port rotation and isolation between calls |
 | `control` | Two test SIP users without the gateway |
 | `standard` | Incoming video, audio fallback, occupied RTP and RTCP ports, cancellation, timeouts, decoder failure, resizing and port reuse |
 | `matrix` | Direct INVITE, concurrent call rejected with 486, H.264 Main and High, mode 0 with PT 113, video delayed 120 ms, every 50th video RTP packet dropped, 480p/720p/1080p |
@@ -41,7 +41,7 @@ Two NTgCalls instances exchange signaling in memory and use a fresh ephemeral sh
 
 ## Interpreting results
 
-The runner prints `PASS` for each successful suite. The standard suite deliberately occupies UDP ports and kills a decoder. Bind failures and exit code -9 are expected in those cases. The suite checks that audio continues when video stops.
+The runner prints `PASS` for each successful suite. The standard suite deliberately occupies UDP ports and kills a decoder. Audio-only fallback and exit code -9 are expected in those cases. The suite checks that audio continues when video stops.
 
 The camera suite resolves Docker service names to IPv4 addresses before starting FFmpeg. The bundled static FFmpeg crashed on an RTSP hostname in the lab. If a camera fails by name, try a numeric address. Production URLs pass through unchanged.
 
