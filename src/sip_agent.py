@@ -237,6 +237,24 @@ class SipCall(pj.Call):
                 if self._on_media:
                     self._on_media(am)
 
+    def confirmed(self) -> bool:
+        try:
+            return self.getInfo().state == pj.PJSIP_INV_STATE_CONFIRMED
+        except pj.Error:
+            return False
+
+    def send_dtmf(self, digits: str) -> None:
+        # Queue the entire sequence on this call's negotiated RTP stream.
+        try:
+            info = self.getInfo()
+            if info.state == pj.PJSIP_INV_STATE_CONFIRMED and any(
+                m.type == pj.PJMEDIA_TYPE_AUDIO and m.status == pj.PJSUA_CALL_MEDIA_ACTIVE
+                for m in info.media
+            ):
+                self.dialDtmf(digits)
+        except pj.Error:
+            log.warning("could not queue SIP DTMF")
+
     def accept(self) -> None:
         prm = pj.CallOpParam(True)
         prm.statusCode = 200

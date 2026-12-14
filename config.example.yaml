@@ -34,6 +34,11 @@ telegram:
   #  "234567890": "sip:door@10.0.0.5"   # full URI
   #  "*":              "300"     # catch-all: any other TG caller → extension 300
 
+  # Optional private chat commands during a connected call (quote the digits).
+  # dtmf_commands:
+  #   /open: "55"
+  #   /gate: "2"
+
 bridge:
   sip_sample_rate: 8000
   tg_sample_rate: 48000

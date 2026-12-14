@@ -86,6 +86,7 @@ class TelegramMedia:
         self._frame_bytes = sample_rate // 100 * 2 * channels
         self._capture_buf = bytearray()
         self._rx_frames = 0
+        self.connected_since = None
         self._on_state: Optional[Callable[[str], None]] = None
         self._sig_sender = None
         self._tx_queue: asyncio.Queue = asyncio.Queue(maxsize=200)
@@ -287,6 +288,7 @@ class TelegramMedia:
     def _on_connection_change(self, chat_id, net_info) -> None:
         state = getattr(net_info, "state", net_info)
         name = getattr(state, "name", str(state))
+        self.connected_since = time.time() if name == "CONNECTED" else None
         log.info("ntgcalls connection state=%s", name)
         if self._on_state:
             self._on_state(name)

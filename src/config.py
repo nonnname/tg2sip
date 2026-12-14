@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -39,6 +40,7 @@ class TelegramConfig:
     # (wrapped as sip:<v>@<domain>) or a full sip: URI. Callers absent from this
     # map are declined, so it doubles as the whitelist.
     inbound_routes: dict
+    dtmf_commands: dict[str, str] = field(default_factory=dict, repr=False)
 
 
 @dataclass(frozen=True)
@@ -116,7 +118,16 @@ def load() -> Config:
     )
 
     tg_raw = raw["telegram"]
+    commands = tg_raw.get("dtmf_commands", {})
+    # pjmedia's 32-entry transmit buffer must have one free slot.
+    if not isinstance(commands, dict) or not all(
+        isinstance(key, str) and re.fullmatch(r"/[a-z][a-z0-9_]*", key)
+        and isinstance(value, str) and re.fullmatch(r"[0-9A-D*#]{1,31}", value)
+        for key, value in commands.items()
+    ):
+        raise ValueError("telegram.dtmf_commands must map /commands to quoted DTMF strings")
     tg = TelegramConfig(
+        dtmf_commands=commands,
         api_id=int(_req_env("TG_API_ID")),
         api_hash=_req_env("TG_API_HASH"),
         # Optional now: it's the fallback target when the SIP destination doesn't

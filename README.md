@@ -153,6 +153,34 @@ Notes:
 - Audio bridges both ways. In the default external mode, a configured camera (`VIDEO_SOURCE_URL` or `VIDEO_SOURCE_CMD`) also sends video **to the Telegram caller**. In SIP video mode, calls from Telegram are audio-only.
 - For this to work, the gateway's Telegram account must **accept calls** from these users (Telegram Settings → Privacy → Calls).
 
+### Sending DTMF from Telegram
+
+In `config/config.yaml`, set `telegram.dtmf_commands` (empty or omitted disables it):
+
+```yaml
+telegram:
+  dtmf_commands:
+    /open: "55"
+    /gate: "2"
+```
+
+Once both sides are connected, wait a couple of seconds and send the exact command
+in a private chat with the gateway. Only the current Telegram peer can do this,
+in either call direction. **Every peer you route to or accept can use every command.**
+Use lowercase commands (start with a letter after `/`, then letters, digits or
+underscores). Use unique keys (YAML keeps the last duplicate).
+Quote the sequence (1–31 characters from `0-9*#A-D`).
+
+The SIP peer must negotiate RTP telephone events (RFC 4733/2833). There's no
+SIP INFO fallback or confirmation of delivery. Hanging up can cut a sequence short.
+
+The gateway ignores messages marked as forwarded, edited or scheduled. It checks
+Telegram update state after connection and ignores commands from that second or earlier,
+out-of-order commands and those older than 10 seconds. Keep the gateway clock
+synchronized. Chat messages have no call ID. Copied text, unmarked scheduled
+messages or text first submitted to Telegram during a later call (e.g. after
+going offline) can look like a new command.
+
 ### Video calls (optional)
 
 To forward H.264 video from an incoming SIP call, set `video.source: sip` in `config/config.yaml`. This disables external cameras. See [SIP video setup](docs/sip-video.md).
