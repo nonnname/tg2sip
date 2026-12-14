@@ -47,10 +47,10 @@ def gateway(ready):
             async def inject():
                 g = make_gateway(config())
                 await bridge(g, call, 1, 10)
-                await message(g, text="/gate")
+                await message(g, text="2")
                 await asyncio.sleep(.7)
-                await message(g, mid=2, pts=21)
-                await message(g, mid=2, pts=21)
+                await message(g, mid=2, pts=21, text="1")
+                await message(g, mid=2, pts=21, text="1")
             asyncio.run(inject())
         elif index == 1:
             call.send_dtmf("1234567890")

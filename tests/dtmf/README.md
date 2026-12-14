@@ -17,8 +17,9 @@ RTP events and decoded audio, interrupts a sequence and calls back to check for
 stray digits. Success requires three PASS lines and exit status 0.
 
 For a separate live Telegram check use a dedicated gateway account and a
-test PBX with only a software caller. Configure the two example commands and
+test PBX with only a software caller. Enable the example commands and prompt and
 route the test extension to your Telegram account. Answer, wait a couple of
-seconds, send /gate then /open privately and check the caller's DTMF events
-for 2 then 55. Try a second account and repeat after hangup. Neither should
+seconds, then reply to the optional prompt with 2 followed by 1 in separate
+messages. Check the caller's DTMF events for 2 then 55. Repeat with /gate and
+/open. Try a second account and repeat after hangup. Neither should
 produce digits. Never connect this test to an access controller.
