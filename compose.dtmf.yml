@@ -1,0 +1,22 @@
+name: tg2sip-dtmf
+services:
+  asterisk:
+    build: ./tests/asterisk
+    healthcheck:
+      test: ["CMD-SHELL", "asterisk -rx 'pjsip show endpoints' | grep -q '1002 '"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  probe:
+    build: ${FEATURE_DIR:?set FEATURE_DIR to feature checkout}
+    depends_on:
+      asterisk:
+        condition: service_healthy
+    volumes:
+      - ${FEATURE_DIR}/src:/app/src:ro
+      - ${FEATURE_DIR}/config.example.yaml:/app/config.example.yaml:ro
+      - ./tests/dtmf:/app/probe:ro
+    command: ["sh", "-ec", "python -m probe.commands && python -m probe.sip"]
+networks:
+  default:
+    internal: true
