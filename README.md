@@ -160,16 +160,28 @@ In `config/config.yaml`, set `telegram.dtmf_commands` (empty or omitted disables
 ```yaml
 telegram:
   dtmf_commands:
+    "1": "55"
+    "2": "2"
     /open: "55"
     /gate: "2"
+  dtmf_prompt: |
+    1 — Open the door
+    2 — Open the gate
 ```
 
 Once both sides are connected, wait a couple of seconds and send the exact command
 in a private chat with the gateway. Only the current Telegram peer can do this,
 in either call direction. **Every peer you route to or accept can use every command.**
-Use lowercase commands (start with a letter after `/`, then letters, digits or
-underscores). Use unique keys (YAML keeps the last duplicate).
+Use a single quoted digit or a lowercase command (start with a letter after
+`/`, then letters, digits or underscores). Use unique keys (YAML keeps the last duplicate).
 Quote the sequence (1–31 characters from `0-9*#A-D`).
+
+The optional `dtmf_prompt` sends plain text to the peer once commands are ready.
+If your device supports notification replies, you can reply with `1` or `2`
+without opening the chat. With a prompt configured, explicit replies must
+target the current prompt. Ordinary messages still work. Some clients may
+send a notification reply as an ordinary message, so dismiss old notifications.
+Omit the prompt to disable these hints.
 
 The SIP peer must negotiate RTP telephone events (RFC 4733/2833). There's no
 SIP INFO fallback or confirmation of delivery. Hanging up can cut a sequence short.

@@ -68,6 +68,7 @@ class Gateway:
         self._active_uid: Optional[int] = None   # resolved TG user id for the live call
         self._incoming_task: Optional[asyncio.Task] = None
         self._command_task: Optional[asyncio.Task] = None
+        self._prompt_id: Optional[int] = None
         self._boundary = None
         self._last_command = 0
 
@@ -95,13 +96,24 @@ class Gateway:
         except Exception:
             log.warning("could not enable DTMF for this call")
             return
-        if self._command_task is asyncio.current_task():
-            self._boundary = boundary
+        if self._command_task is not asyncio.current_task() or self._state is not State.BRIDGED:
+            return
+        self._boundary = boundary
+        prompt = self._cfg.telegram.dtmf_prompt
+        if prompt:
+            # A quick reply must fall after the snapshot's whole-second timestamp.
+            await asyncio.sleep(1)
+            if (self._state is State.BRIDGED and self._tg_media.connected_since is not None
+                    and self._sip_call.confirmed()):
+                self._prompt_id = await self._tg_sig.send_prompt(self._active_uid, prompt)
 
-    def _on_command(self, uid: int, msg_id: int, date: int, pts: int, digits: str) -> None:
+    def _on_command(self, uid: int, msg_id: int, date: int, pts: int, digits: str,
+                    reply_to: Optional[int]) -> None:
         # Stay on the event loop through enqueue: teardown cannot interleave.
         boundary = self._boundary
         if self._state is not State.BRIDGED or uid != self._active_uid or boundary is None:
+            return
+        if self._cfg.telegram.dtmf_prompt and reply_to is not None and reply_to != self._prompt_id:
             return
         connected = self._tg_media.connected_since
         if (connected is not None and date > connected
@@ -496,7 +508,8 @@ class Gateway:
             if task and task is not asyncio.current_task() and not task.done():
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
-        self._command_task = self._sip_setup = self._incoming_task = None
+        self._command_task = None
+        self._prompt_id = None
         if self._sip_call:
             try:
                 self._sip_call.end()

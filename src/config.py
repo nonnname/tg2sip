@@ -41,6 +41,7 @@ class TelegramConfig:
     # map are declined, so it doubles as the whitelist.
     inbound_routes: dict
     dtmf_commands: dict[str, str] = field(default_factory=dict, repr=False)
+    dtmf_prompt: str = field(default="", repr=False)
 
 
 @dataclass(frozen=True)
@@ -121,13 +122,17 @@ def load() -> Config:
     commands = tg_raw.get("dtmf_commands", {})
     # pjmedia's 32-entry transmit buffer must have one free slot.
     if not isinstance(commands, dict) or not all(
-        isinstance(key, str) and re.fullmatch(r"/[a-z][a-z0-9_]*", key)
+        isinstance(key, str) and re.fullmatch(r"/[a-z][a-z0-9_]*|[0-9]", key)
         and isinstance(value, str) and re.fullmatch(r"[0-9A-D*#]{1,31}", value)
         for key, value in commands.items()
     ):
-        raise ValueError("telegram.dtmf_commands must map /commands to quoted DTMF strings")
+        raise ValueError("telegram.dtmf_commands must map /commands or quoted digits to DTMF strings")
+    prompt = tg_raw.get("dtmf_prompt", "")
+    if not isinstance(prompt, str) or len(prompt) > 4096:
+        raise ValueError("telegram.dtmf_prompt must be a string of at most 4096 characters")
     tg = TelegramConfig(
         dtmf_commands=commands,
+        dtmf_prompt=prompt.strip(),
         api_id=int(_req_env("TG_API_ID")),
         api_hash=_req_env("TG_API_HASH"),
         # Optional now: it's the fallback target when the SIP destination doesn't

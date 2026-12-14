@@ -16,7 +16,7 @@ import time
 from dataclasses import dataclass
 from typing import Optional
 
-from pyrogram import Client
+from pyrogram import Client, enums
 from pyrogram.handlers import RawUpdateHandler
 from pyrogram.raw import functions, types
 
@@ -148,6 +148,16 @@ class TelegramSignaling:
             await self._client.send_message(user_id, text)
         except Exception as e:  # noqa: BLE001
             log.warning("send_message failed: %s", e)
+
+    async def send_prompt(self, user_id: int, text: str) -> Optional[int]:
+        try:
+            msg = await self._client.send_message(
+                user_id, text, parse_mode=enums.ParseMode.DISABLED, disable_web_page_preview=True,
+            )
+            return msg.id
+        except Exception:  # noqa: BLE001
+            log.warning("could not send DTMF prompt")
+            return None
 
     async def get_dh_config(self) -> tuple[int, bytes, bytes]:
         dh = await self._client.invoke(
@@ -433,7 +443,12 @@ class TelegramSignaling:
                 return
             digits = self._cfg.dtmf_commands.get(msg.message)
             if digits:
-                self._on_command(uid, msg.id, msg.date, update.pts, digits)
+                reply = msg.reply_to
+                # Other chats and scheduled messages can reuse the prompt's ID.
+                if self._cfg.dtmf_prompt and reply and (reply.reply_to_peer_id or reply.reply_to_scheduled):
+                    return
+                self._on_command(uid, msg.id, msg.date, update.pts, digits,
+                                 reply.reply_to_msg_id if reply else None)
             return
         if isinstance(update, types.UpdatePhoneCallSignalingData):
             if self._call_id is not None and update.phone_call_id == self._call_id:
