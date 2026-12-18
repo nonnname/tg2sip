@@ -66,7 +66,11 @@ class Gateway:
         self._sip_port: Optional[BridgeAudioPort] = None
         self._sip_setup: Optional[asyncio.Task] = None
         self._active_uid: Optional[int] = None   # resolved TG user id for the live call
-        self._incoming_task: Optional[asyncio.Task] = None  # TG→SIP setup task
+        self._incoming_task: Optional[asyncio.Task] = None
+        self._command_task: Optional[asyncio.Task] = None
+        self._prompt_id: Optional[int] = None
+        self._boundary = None
+        self._last_command = 0
 
         self._sip = SipAgent(cfg.sip, on_incoming_call=self._on_incoming_sip_threadsafe,
                              video=cfg.video)
@@ -74,6 +78,49 @@ class Gateway:
         self._tg_sig.set_remote_hangup_callback(self._on_tg_remote_hangup)
         self._tg_sig.set_signaling_in_callback(self._on_tg_signaling_in)
         self._tg_sig.set_incoming_call_callback(self._on_tg_incoming)
+        if cfg.telegram.dtmf_commands:
+            self._tg_sig.set_command_callback(self._on_command)
+
+    def _arm_commands(self, generation: Optional[int] = None) -> None:
+        # SIP ACK, ntgcalls CONNECTED and setup completion can arrive in any order.
+        if generation is not None and generation != self._generation:
+            return
+        if (self._cfg.telegram.dtmf_commands and self._state is State.BRIDGED
+                and self._command_task is None and self._tg_media.connected_since is not None
+                and self._sip_call.confirmed()):
+            self._command_task = asyncio.create_task(self._start_commands())
+
+    async def _start_commands(self) -> None:
+        try:
+            boundary = await self._tg_sig.command_boundary()
+        except Exception:
+            log.warning("could not enable DTMF for this call")
+            return
+        if self._command_task is not asyncio.current_task() or self._state is not State.BRIDGED:
+            return
+        self._boundary = boundary
+        prompt = self._cfg.telegram.dtmf_prompt
+        if prompt:
+            # A quick reply must fall after the snapshot's whole-second timestamp.
+            await asyncio.sleep(1)
+            if (self._state is State.BRIDGED and self._tg_media.connected_since is not None
+                    and self._sip_call.confirmed()):
+                self._prompt_id = await self._tg_sig.send_prompt(self._active_uid, prompt)
+
+    def _on_command(self, uid: int, msg_id: int, date: int, pts: int, digits: str,
+                    reply_to: Optional[int]) -> None:
+        # Stay on the event loop through enqueue: teardown cannot interleave.
+        boundary = self._boundary
+        if self._state is not State.BRIDGED or uid != self._active_uid or boundary is None:
+            return
+        if self._cfg.telegram.dtmf_prompt and reply_to is not None and reply_to != self._prompt_id:
+            return
+        connected = self._tg_media.connected_since
+        if (connected is not None and date > connected
+                and pts > boundary.pts and date > boundary.date
+                and msg_id > self._last_command):
+            self._last_command = msg_id
+            self._sip_call.send_dtmf(digits)
 
     async def run(self) -> None:
         self._loop = asyncio.get_running_loop()
@@ -156,8 +203,12 @@ class Gateway:
         try:
             uid, input_user = await self._tg_sig.resolve_target(target)
         except Exception as e:  # noqa: BLE001
+            if call is not self._sip_call:
+                return
             log.warning("cannot resolve TG target %r: %s", target, e)
             await self._teardown()
+            return
+        if call is not self._sip_call or self._state is not State.SIP_RINGING:
             return
         self._active_uid = uid
         log.info("routing call from %s → TG user %d (target=%r)", caller_id, uid, target)
@@ -226,6 +277,7 @@ class Gateway:
 
         async with self._lock:
             self._state = State.BRIDGED
+        self._arm_commands()
         log.info("call bridged")
 
     # ---- TG→SIP direction (inbound Telegram call) ---------------------------
@@ -352,6 +404,7 @@ class Gateway:
 
         async with self._lock:
             self._state = State.BRIDGED
+        self._arm_commands()
         log.info("call bridged (tg→sip)")
 
     async def _dial_sip(self, dest_uri: str, headers: Optional[dict] = None) -> None:
@@ -410,6 +463,8 @@ class Gateway:
 
     def _on_sip_state(self, generation: int, state_text: str) -> None:
         log.debug("sip state: %s", state_text)
+        if state_text == "CONFIRMED" and self._loop:
+            self._loop.call_soon_threadsafe(self._arm_commands, generation)
         if state_text == "DISCONNECTED":
             if self._loop:
                 asyncio.run_coroutine_threadsafe(self._teardown(generation), self._loop)
@@ -418,6 +473,8 @@ class Gateway:
         # Fired on an ntgcalls thread. Only act on terminal failure states.
         if not self._loop:
             return
+        if state_name == "CONNECTED":
+            self._loop.call_soon_threadsafe(self._arm_commands, generation)
         if any(tok in state_name.upper() for tok in _FAILED_STATES):
             log.warning("ntgcalls media leg failed (state=%s); tearing down", state_name)
             asyncio.run_coroutine_threadsafe(self._teardown(generation), self._loop)
@@ -442,13 +499,23 @@ class Gateway:
             self._state = State.TEARDOWN
 
         log.info("teardown starting")
+        self._boundary = None
+        self._last_command = 0
         if self._sip_port is not None:
             self._sip_port.close()
         # Neither direction may leave a setup timeout running into the next call.
-        for setup in (self._sip_setup, self._incoming_task):
-            if setup and setup is not asyncio.current_task() and not setup.done():
-                setup.cancel()
-                await asyncio.gather(setup, return_exceptions=True)
+        for task in (self._command_task, self._sip_setup, self._incoming_task):
+            if task and task is not asyncio.current_task() and not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        self._command_task = None
+        self._prompt_id = None
+        if self._sip_call:
+            try:
+                self._sip_call.end()
+            except Exception:  # noqa: BLE001
+                pass
+            self._sip_call = None
         if self._tg_media:
             await self._tg_media.stop()
             self._tg_media = None
@@ -456,12 +523,6 @@ class Gateway:
         if self._playback:
             self._playback.clear()
             self._playback = None
-        if self._sip_call:
-            try:
-                self._sip_call.end()
-            except Exception:  # noqa: BLE001
-                pass
-            self._sip_call = None
         self._sip_port = None
         self._active_uid = None
 

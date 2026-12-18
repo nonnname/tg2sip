@@ -12,10 +12,11 @@ import asyncio
 import logging
 import random
 import re
+import time
 from dataclasses import dataclass
 from typing import Optional
 
-from pyrogram import Client
+from pyrogram import Client, enums
 from pyrogram.handlers import RawUpdateHandler
 from pyrogram.raw import functions, types
 
@@ -92,6 +93,7 @@ class TelegramSignaling:
         self._accepted: Optional[asyncio.Future] = None    # -> g_b bytes (outgoing)
         self._established: Optional[asyncio.Future] = None  # -> PhoneCall (incoming)
         self._discarded: Optional[asyncio.Future] = None    # -> reason name
+        self._on_command = None
         self._on_remote_hangup = None
         self._on_signaling_in = None
         self._on_incoming_call = None
@@ -146,6 +148,16 @@ class TelegramSignaling:
             await self._client.send_message(user_id, text)
         except Exception as e:  # noqa: BLE001
             log.warning("send_message failed: %s", e)
+
+    async def send_prompt(self, user_id: int, text: str) -> Optional[int]:
+        try:
+            msg = await self._client.send_message(
+                user_id, text, parse_mode=enums.ParseMode.DISABLED, disable_web_page_preview=True,
+            )
+            return msg.id
+        except Exception:  # noqa: BLE001
+            log.warning("could not send DTMF prompt")
+            return None
 
     async def get_dh_config(self) -> tuple[int, bytes, bytes]:
         dh = await self._client.invoke(
@@ -409,7 +421,35 @@ class TelegramSignaling:
         except Exception as e:  # noqa: BLE001
             log.warning("discardCall failed: %s", e)
 
+    def set_command_callback(self, cb) -> None:
+        self._on_command = cb
+
+    async def command_boundary(self):
+        return await self._client.invoke(functions.updates.GetState())
+
     async def _on_update(self, _client, update, _users, _chats) -> None:
+        if self._on_command and isinstance(update, types.UpdateNewMessage):
+            msg = update.message
+            if (not isinstance(msg, types.Message) or msg.out or msg.post
+                    or not isinstance(msg.peer_id, types.PeerUser)
+                    or msg.fwd_from or msg.edit_date or msg.from_scheduled
+                    or msg.via_bot_id or msg.media or not 0 <= time.time() - msg.date <= 10):
+                return
+            # Incoming private messages can omit from_id: the peer is the sender.
+            uid = msg.peer_id.user_id
+            if msg.from_id is not None and (
+                not isinstance(msg.from_id, types.PeerUser) or msg.from_id.user_id != uid
+            ):
+                return
+            digits = self._cfg.dtmf_commands.get(msg.message)
+            if digits:
+                reply = msg.reply_to
+                # Other chats and scheduled messages can reuse the prompt's ID.
+                if self._cfg.dtmf_prompt and reply and (reply.reply_to_peer_id or reply.reply_to_scheduled):
+                    return
+                self._on_command(uid, msg.id, msg.date, update.pts, digits,
+                                 reply.reply_to_msg_id if reply else None)
+            return
         if isinstance(update, types.UpdatePhoneCallSignalingData):
             if self._call_id is not None and update.phone_call_id == self._call_id:
                 if not self._sig_in_logged:
